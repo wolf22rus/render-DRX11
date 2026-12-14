@@ -6,6 +6,8 @@ public:
 
 private:
     static void Idle( void *data );
+    // Тонкая __cdecl-обёртка для RedirectCall из RsEventHandler.
+    static void __cdecl IdleTrampoline( void *data );
     /**
      * @brief Updates time counters and deltas
      */

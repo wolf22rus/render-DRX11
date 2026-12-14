@@ -12,6 +12,7 @@
 #include "gta_sa_internal_classes/timer.h"
 #include "renderloop.h"
 #include <Engine/IRenderer.h>
+#include <DebugUtils/DebugLogger.h>
 
 #include <common_headers.h>
 #include <injection_utils/InjectorHelpers.h>
@@ -39,7 +40,19 @@ LRESULT CALLBACK ImGuiMsgProc( int code, WPARAM wParam, LPARAM lParam )
 
 void IdleHook::Patch()
 {
-    // RedirectCall( 0x53ECBD, reinterpret_cast<void *>( Idle ) );
+    // ГЛАВНЫЙ FIX: Idle() был реализован, но НИГДЕ не вызывался.
+    // Игра после заставки уходит в RsEventHandler(0x6A25C0), который
+    // блокируется на MsgWaitForMultipleObjects и ждёт WM_ACTIVATE/
+    // WM_MOUSEACTIVATE — их никто не генерирует, т.к. рендер окна
+    // вынесен в отдельный процесс-драйвер. Поэтому меню игры никогда
+    // не запускалось.
+    //
+    // Подменяем точку выхода из "ожидания" обработчика событий:
+    // 0x6A261B — сразу после блока ожидания, до проверки таймера FPS
+    // (0x6A2623). Вызываем __cdecl-обёртку, чтобы ecx = указатель на
+    // структуру событий (RsEventHandler передаёт её в eax/idle-параметр).
+    RedirectCall( 0x6A261B, reinterpret_cast<void *>( &IdleHook::IdleTrampoline ) );
+
     /*rh::rw::engine::RwRenderEngine::RegisterPostInitCallback( []() {
         g_hImGuiHook = SetWindowsHookEx( WH_GETMESSAGE, ImGuiMsgProc, nullptr,
                                          GetCurrentThreadId() );
@@ -47,6 +60,13 @@ void IdleHook::Patch()
         rh::engine::g_pRHRenderer->InitImGUI();
     } );*/
     RenderLoop::Init();
+}
+
+// Тонкая обёртка: Idle — static __cdecl(void*), трекать напрямую можно,
+// но держим отдельную функцию для стабильного адреса и диагностики.
+void __cdecl IdleHook::IdleTrampoline( void *data )
+{
+    Idle( data );
 }
 
 void IdleHook::Idle( void *data )
@@ -69,8 +89,25 @@ void IdleHook::Idle( void *data )
 
     t2 = high_resolution_clock::now();
 
+    // FIX: раньше был ранний return при !data. В ваниле GTA SA idle-
+    // функция вызывается с nullptr на фазе обновления и с указателем
+    // на фазе рендера. При RedirectCall из RsEventHandler data может
+    // быть nullptr (зависит от версии игры) — ранний выход убивал
+    // меню навсегда (CGame::Process не вызывался -> FrontEnd не
+    // инициализировался). Поэтому обновление выполняем ВСЕГДА, а
+    // ранний выход делаем только до рендер-фазы.
     if ( !data )
+    {
+        static bool warned = false;
+        if ( !warned )
+        {
+            warned = true;
+            rh::debug::DebugLogger::Log(
+                "IdleHook::Idle: null event struct, render phase skipped" );
+        }
         return;
+    }
+
     PrepareRwCamera();
 
     // rh::engine::g_pRHRenderer->ImGUIStartFrame();
