@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.12)
+
+project(gta_sa_render_driver)
+
+set(SOURCES
+        main.cpp
+        )
+
+add_executable(${PROJECT_NAME} WIN32 ${SOURCES})
+#set_property(TARGET ${PROJECT_NAME} PROPERTY
+#        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+set_target_properties(${PROJECT_NAME} PROPERTIES
+        CXX_STANDARD 20
+        RUNTIME_OUTPUT_DIRECTORY_DEBUG ${GTA_SA_FOLDER}/
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE ${GTA_SA_FOLDER}/
+        RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO ${GTA_SA_FOLDER}/
+        )
+target_compile_definitions(${PROJECT_NAME} PRIVATE -DUSE_VULKAN_API)
+
+target_link_libraries(${PROJECT_NAME} Vulkan::Vulkan rh_engine_lib rw_rh_engine_lib)
+target_compile_options(${PROJECT_NAME} PRIVATE)
+
+include("${CMAKE_SOURCE_DIR}/cmake/resource_install.cmake")
+
+# This process compiles shaders at runtime, so it installs the shader tree and
+# the validator next to itself instead of relying on the 32-bit hook build.
+copy_resources_to_build_dir(${PROJECT_NAME} "${CMAKE_SOURCE_DIR}/shaders" "shaders")
+
+# glslangValidator copy disabled (no Vulkan SDK, vcpkg only)
